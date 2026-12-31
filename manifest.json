@@ -1,0 +1,16 @@
+{
+ "name": "Run to midnight",
+ "short_name": "Run to midnight",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#ff6fa5",
+ "theme_color": "#ff6fa5",
+ "icons": [
+  {
+   "src": "icon.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
