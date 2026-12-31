@@ -295,18 +295,20 @@ const at_=STOPS.map(s=>+new Date(stamp(s[0]))),MIN=6e4;let demoNow=0;const clock
 const hm=t=>new Date(t).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
 const span=m=>m<60?m+' min':Math.floor(m/60)+' hr'+(m%60?' '+m%60+' min':'');
 // What happened, how far off the plan he is, and when he will really reach the rest.
-function schedule(){const L=Q.log||{},now=clock(),is=(k,v)=>L[k]?.s===v,done=STOPS.map((_,k)=>k).filter(k=>is(k,'done')),far=done.length?Math.max(...done):-1;
-  const last=done.length?done.reduce((a,b)=>new Date(L[b].t)>=new Date(L[a].t)?b:a):-1,st=STOPS.map((_,k)=>k===last?'on':is(k,'done')?'done':is(k,'skip')?'skip':X(k).q&&now>at_[k]?'done':k<far?(X(k).q||X(k).f?'done':'miss'):'next');
+function schedule(){const L=Q.log||{},now=clock(),is=(k,v)=>L[k]?.s===v,all=STOPS.map((_,k)=>k).filter(k=>is(k,'done')),top=all.length?Math.max(...all):-1,
+  // A stop checked in long after its time (walking back past the gates) says nothing about how the day is going.
+  odd=all.filter(k=>{const m=(new Date(L[k].t)-at_[k])/MIN;return m>90&&k<top||m>150}),done=all.filter(k=>!odd.includes(k)),far=top;
+  const last=done.length?done.reduce((a,b)=>new Date(L[b].t)>=new Date(L[a].t)?b:a):-1,st=STOPS.map((_,k)=>k===last?'on':is(k,'done')?'done':is(k,'skip')?'skip':X(k).q&&now>at_[k]?'done':k<far||now>at_[k]+(X(k).need+90)*MIN&&k<STOPS.length-1?(X(k).q||X(k).f?'done':'miss'):'next');
   const next=st.findIndex((v,k)=>v==='next'&&k>last),eta=[];let t=last<0?0:+new Date(L[last].t)+X(last).need*MIN;
   if(next>=0&&now>at_[0])t=Math.max(t,now);st.forEach((v,k)=>{if(v==='next'){eta[k]=Math.max(at_[k],t);t=eta[k]+X(k).need*MIN}});
   let off=last<0?0:Math.round((new Date(L[last].t)-at_[last])/MIN);if(next>=0&&now>at_[next])off=Math.max(off,Math.round((now-at_[next])/MIN));
-  const back=off>4?st.findIndex((v,k)=>v==='next'&&eta[k]-at_[k]<MIN*3):-1;return{st,eta,off,next,last,back,skipped:st.filter(v=>v==='skip'||v==='miss').length,done:st.filter(v=>v==='done'||v==='on').length,started:last>=0||now>at_[0]}}
+  const back=off>4?st.findIndex((v,k)=>v==='next'&&eta[k]-at_[k]<MIN*3):-1;return{odd,st,eta,off,next,last,back,skipped:st.filter(v=>v==='skip'||v==='miss').length,done:st.filter(v=>v==='done'||v==='on').length,started:last>=0||now>at_[0]}}
 function drawPlan(){const p=schedule(),L=Q.log||{},o=p.off,c=!p.started?'':o>4?'late':o<-4?'early':'ok';
   const word=!p.started?'Not started':p.next<0?'All done':o>4?span(o)+' late':o<-4?span(-o)+' early':'On time';$('pace').className=c;$('pace').querySelector('h2').textContent=word;$('chip').textContent=word;$('chip').className=c;$('chip').hidden=!p.started||p.next<0;
   $('paceD').textContent=!p.started?'First up: wake up at 6:30 AM.':p.next<0?'What a day.':'Next: '+STOPS[p.next][1]+' around '+hm(p.eta[p.next])+'.'+(o>4?p.back>=0?' Back on schedule by '+STOPS[p.back][1]+'.':' Skip something to catch up.':'');
   $('tDone').textContent=p.done;$('tLeft').textContent=p.st.filter(v=>v==='next').length;$('tSkip').textContent=p.skipped;$('bar').style.width=100*(p.done+p.skipped)/STOPS.length+'%';
   const heads={'Wake up':'Getting there','Tower of Terror':'Hollywood Studios','Skyliner to Epcot':'Over to Epcot','France and the UK':'Epcot, daytime','Canada':'Epcot, night'};
-  $('stops').replaceChildren(...STOPS.flatMap((x,k)=>{const v=p.st[k],li=el('li',null,v),w=el('div',null,'w'),d=el('div'),t=L[k]?.s==='done'?+new Date(L[k].t):0,m=t?Math.round((t-at_[k])/MIN):0;
+  $('stops').replaceChildren(...STOPS.flatMap((x,k)=>{const v=p.st[k],li=el('li',null,v),w=el('div',null,'w'),d=el('div'),t=L[k]?.s==='done'&&!p.odd.includes(k)?+new Date(L[k].t):0,m=t?Math.round((t-at_[k])/MIN):0;
     w.append(el('time',t?hm(t):p.eta[k]&&p.eta[k]-at_[k]>=3*MIN&&p.started?hm(p.eta[k]):x[0]));if(t?Math.abs(m)>=1:p.eta[k]-at_[k]>=3*MIN&&p.started)w.append(el('s',x[0]));
     d.append(el('b',x[1]),el('p',x[2],'mute'));if(x[8].how&&v!=='done'&&v!=='skip'&&v!=='miss')d.append(el('p',x[8].how,'how'));
     const tag=v==='skip'||v==='miss'?['Skipped','sk']:t?m>4?[span(m)+' late','late']:m<-4?[span(-m)+' early','early']:['On time','ok']:v==='next'&&x[8].last&&p.started&&p.eta[k]>+new Date(stamp(x[8].last))?["Might miss it, cutoff is "+x[8].last,'late']:null;if(tag)d.append(el('span',tag[0],'tag '+tag[1]));
@@ -358,7 +360,7 @@ const NY=+new Date('2027-01-01T00:00:00-05:00');let rang=false;
 function midnight(){const d=NY-clock();$('count').hidden=!(d>0&&d<864e5);if(d>0)$('count').textContent=d<36e5?Math.floor(d/6e4)+':'+String(Math.floor(d/1e3)%60).padStart(2,'0')+' to midnight':span(Math.ceil(d/6e4))+' to midnight';
   if(!demo&&d<=0&&d>-6e5&&!rang){rang=true;tab('map');$('nye').hidden=false;for(let k=0;k<60;k++)setTimeout(pop,k*200);setTimeout(()=>$('nye').hidden=true,14000)}}
 $('nye').onclick=()=>$('nye').hidden=true;setInterval(midnight,1000);
-function draw(){const i=Q.stop,s=STOPS[i],gone=s&&onMap()&&Date.now()-new Date(Q.moved_at)<6e5&&dist(Q.lat,Q.lng,s[3],s[4])>s[5]+70,n=STOPS[schedule().next];
+function draw(){const sc=schedule(),i=sc.odd.includes(Q.stop)&&sc.last>=0?sc.last:Q.stop,s=STOPS[i],gone=s&&onMap()&&Date.now()-new Date(Q.moved_at)<6e5&&dist(Q.lat,Q.lng,s[3],s[4])>s[5]+70,n=STOPS[schedule().next];
   $('now').textContent=gone&&n?'On the move':s?s[1]:'Warming up';$('doing').textContent=gone&&n?'Next up: '+n[1]:s?s[2]:"The run starts at 6:30 AM on New Year's Eve";tick();
   sky();stars();chat();
   drawPlan();
@@ -401,7 +403,7 @@ let sure=0;$('reset').onclick=()=>{if(Date.now()-sure>4000){sure=Date.now();retu
 let watch=null,last=0;$('gps').onclick=()=>{if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;$('gps').textContent="Use this page's GPS";return}watch=navigator.geolocation.watchPosition(p=>{if(p.coords.accuracy>120||Date.now()-last<15000)return;last=Date.now();rpc('trip_move',{p_host:cfg.h,p_lat:p.coords.latitude,p_lng:p.coords.longitude}).then(pull).catch(()=>{})},()=>toast('Location is blocked for this site'),{enableHighAccuracy:true});$('gps').textContent="Stop this page's GPS"};
 const copy=async t=>{try{await navigator.clipboard.writeText(t);toast('Copied')}catch{toast(t)}};
 $('invite').onclick=async()=>{const url=base()+'#v.'+pack({u:cfg.u,k:cfg.k,c:cfg.c});if(navigator.share)try{return await navigator.share({title:'Cam\'s Disney Trip',text:"Follow my Disney trip on New Year's Eve:",url})}catch(e){if(e.name==='AbortError')return}copy(url)};
-const plan=()=>STOPS.map(s=>({n:s[1],d:s[2],la:s[3],lo:s[4],r:s[5],at:stamp(s[0]),say:NAME+' '+s[7],q:!!s[8].q,f:!!s[8].f,w:s[8].w??4}));
+const plan=()=>STOPS.map(s=>({n:s[1],d:s[2],la:s[3],lo:s[4],r:s[5],at:stamp(s[0]),say:NAME+' '+s[7],q:!!s[8].q,f:!!s[8].f,w:s[8].w??2.5}));
 $('form').onsubmit=async e=>{e.preventDefault();const u=$('url').value.trim().replace(/\/(rest\/v1\/?)?$/,''),k=$('key').value.trim(),h=$('code').value.trim();if(!okUrl(u))return toast('The URL should look like https://yourproject.supabase.co');
   let role='';try{role=unpack(k.split('.')[1]).role}catch{}if(k.startsWith('sb_secret_')||role==='service_role')return toast('That is the secret key. Use the publishable or anon key.');
   try{const r=await rpc('trip_connect',{p_host:h,p_site:base(),p_api:u,p_key:k,p_stops:plan()},{u,k}),p=pack({u,k,c:r.c,h});store.set('run-host',p);location.hash='#h.'+p;location.reload()}catch(er){toast('Could not connect: '+er.message)}};
